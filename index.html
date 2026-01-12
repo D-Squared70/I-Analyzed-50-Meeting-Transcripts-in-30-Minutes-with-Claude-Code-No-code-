@@ -1,0 +1,1639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Code: Analyzing Meeting Transcripts</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        :root {
+            --bg-primary: #0a0a0a;
+            --bg-secondary: #111111;
+            --bg-tertiary: #1a1a1a;
+            --text-primary: #ffffff;
+            --text-secondary: #888888;
+            --text-muted: #555555;
+            --accent-coral: #ff6b6b;
+            --accent-cyan: #4ecdc4;
+            --accent-amber: #f4a261;
+            --accent-emerald: #2ecc71;
+            --accent-violet: #a78bfa;
+            --accent-blue: #60a5fa;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+        
+        .chapter-nav {
+            position: fixed;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 260px;
+            padding: 30px 20px;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        
+        .chapter-item {
+            padding: 10px 14px;
+            font-size: 13px;
+            font-weight: 400;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-left: 2px solid transparent;
+        }
+        
+        .chapter-item:hover { color: var(--text-secondary); }
+        .chapter-item.active { color: var(--text-primary); border-left-color: var(--text-primary); font-weight: 500; }
+        
+        .chapter-number {
+            font-size: 10px;
+            opacity: 0.5;
+            margin-right: 8px;
+            font-weight: 600;
+        }
+        
+        .slide-counter {
+            position: fixed;
+            top: 30px;
+            right: 40px;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-muted);
+            z-index: 100;
+        }
+        
+        .slide-counter .current { color: var(--text-primary); font-weight: 600; }
+        
+        .slides-container {
+            position: relative;
+            height: 100vh;
+            margin-left: 260px;
+            width: calc(100% - 260px);
+        }
+        
+        .slide {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 60px 80px;
+        }
+        
+        .slide.active { display: flex; }
+        
+        .slide-title {
+            font-size: 46px;
+            font-weight: 600;
+            margin-bottom: 40px;
+            text-align: center;
+            line-height: 1.2;
+        }
+        
+        .slide-subtitle {
+            font-size: 20px;
+            font-weight: 400;
+            color: var(--text-secondary);
+            text-align: center;
+            max-width: 700px;
+            line-height: 1.6;
+        }
+        
+        .accent-coral { color: var(--accent-coral); }
+        .accent-cyan { color: var(--accent-cyan); }
+        .accent-amber { color: var(--accent-amber); }
+        .accent-emerald { color: var(--accent-emerald); }
+        .accent-violet { color: var(--accent-violet); }
+        .accent-blue { color: var(--accent-blue); }
+        
+        /* SLIDE 1: Memory Box Visual */
+        .memory-visual {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 30px;
+        }
+        
+        .memory-container {
+            position: relative;
+            width: 500px;
+            height: 200px;
+        }
+        
+        .memory-box {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 400px;
+            height: 150px;
+            border: 3px solid var(--accent-coral);
+            border-top: none;
+            border-radius: 0 0 12px 12px;
+            overflow: hidden;
+        }
+        
+        .memory-box-label {
+            position: absolute;
+            top: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .dots-inside {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-content: flex-end;
+        }
+        
+        .dot {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--accent-cyan);
+        }
+        
+        .dot.old {
+            background: var(--text-muted);
+            opacity: 0.5;
+        }
+        
+        .incoming-dots {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+        }
+        
+        .dot.incoming {
+            background: var(--accent-cyan);
+            animation: dropIn 1.5s ease-in-out infinite;
+        }
+        
+        .dot.incoming:nth-child(2) { animation-delay: 0.3s; }
+        .dot.incoming:nth-child(3) { animation-delay: 0.6s; }
+        
+        @keyframes dropIn {
+            0% { transform: translateY(0); opacity: 1; }
+            50% { transform: translateY(45px); opacity: 1; }
+            100% { transform: translateY(45px); opacity: 0; }
+        }
+        
+        .overflow-dots {
+            position: absolute;
+            bottom: 20px;
+            right: -80px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .dot.overflow {
+            background: var(--accent-coral);
+            opacity: 0.6;
+            animation: pushOut 2s ease-in-out infinite;
+        }
+        
+        .dot.overflow:nth-child(2) { animation-delay: 0.4s; }
+        .dot.overflow:nth-child(3) { animation-delay: 0.8s; }
+        
+        @keyframes pushOut {
+            0% { transform: translateX(0); opacity: 0.6; }
+            50% { transform: translateX(30px); opacity: 0.3; }
+            100% { transform: translateX(60px); opacity: 0; }
+        }
+        
+        .arrow-in {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: var(--accent-cyan);
+        }
+        
+        .arrow-out {
+            position: absolute;
+            bottom: 60px;
+            right: -50px;
+            font-size: 24px;
+            color: var(--accent-coral);
+        }
+        
+        .memory-label {
+            font-size: 15px;
+            color: var(--text-secondary);
+            text-align: center;
+        }
+        
+        /* File Limit */
+        .file-limit-visual {
+            display: flex;
+            align-items: center;
+            gap: 50px;
+        }
+        
+        .file-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .file-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 4px;
+        }
+        
+        .file-icon {
+            width: 22px;
+            height: 28px;
+            background: var(--bg-tertiary);
+            border-radius: 3px;
+        }
+        
+        .file-icon.accepted { background: var(--accent-cyan); }
+        .file-icon.rejected { background: var(--accent-coral); opacity: 0.4; }
+        
+        .arrow-block {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .arrow-large { font-size: 42px; color: var(--text-muted); }
+        
+        .limit-badge {
+            background: var(--accent-coral);
+            color: var(--bg-primary);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        
+        /* Quality Chart */
+        .quality-chart {
+            width: 650px;
+            height: 280px;
+            position: relative;
+            margin-left: 20px;
+        }
+        
+        .chart-axis-y {
+            position: absolute;
+            left: 40px;
+            top: 0;
+            bottom: 40px;
+            width: 2px;
+            background: var(--text-muted);
+        }
+        
+        .chart-axis-x {
+            position: absolute;
+            left: 40px;
+            right: 0;
+            bottom: 40px;
+            height: 2px;
+            background: var(--text-muted);
+        }
+        
+        .chart-label-y {
+            position: absolute;
+            left: -30px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 13px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .chart-label-x {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 13px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .quality-line {
+            position: absolute;
+            left: 50px;
+            top: 20px;
+            right: 20px;
+            bottom: 60px;
+        }
+        
+        .quality-line svg {
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* Memory Comparison */
+        .memory-comparison {
+            display: flex;
+            gap: 60px;
+            align-items: center;
+        }
+        
+        .memory-type {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+        
+        .memory-type-label {
+            font-size: 13px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .memory-type-box {
+            width: 280px;
+            height: 130px;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            padding: 20px;
+        }
+        
+        .memory-type-box.internal {
+            background: rgba(255, 107, 107, 0.15);
+            border: 2px solid var(--accent-coral);
+        }
+        
+        .memory-type-box.external {
+            background: rgba(78, 205, 196, 0.15);
+            border: 2px solid var(--accent-cyan);
+        }
+        
+        .memory-icon { font-size: 32px; }
+        
+        .memory-desc {
+            font-size: 14px;
+            color: var(--text-primary);
+            text-align: center;
+            white-space: nowrap;
+        }
+        
+        .vs-text { font-size: 36px; color: var(--text-muted); }
+
+        /* External Memory Hero */
+        .external-memory-hero {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 30px;
+        }
+
+        .memory-type-box.hero {
+            width: 420px;
+            height: 180px;
+            gap: 20px;
+        }
+
+        .memory-type-box.hero .memory-icon {
+            font-size: 48px;
+        }
+
+        .memory-desc-large {
+            font-size: 18px;
+            color: var(--text-primary);
+            text-align: center;
+            font-weight: 500;
+        }
+
+        .memory-subtext {
+            font-size: 16px;
+            color: var(--text-secondary);
+        }
+        
+        /* Four Components - Shifted left */
+        .components-visual {
+            display: flex;
+            gap: 24px;
+            margin-right: 120px;
+        }
+        
+        .component-card {
+            background: var(--bg-secondary);
+            border: 1px solid #2a2a2a;
+            border-radius: 16px;
+            padding: 30px 22px;
+            width: 190px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            transition: all 0.3s ease;
+        }
+        
+        .component-card:hover {
+            border-color: var(--accent-cyan);
+            transform: translateY(-4px);
+        }
+        
+        .component-icon {
+            width: 52px;
+            height: 52px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+        
+        .component-icon.source { background: rgba(78, 205, 196, 0.15); }
+        .component-icon.context { background: rgba(244, 162, 97, 0.15); }
+        .component-icon.todos { background: rgba(46, 204, 113, 0.15); }
+        .component-icon.insights { background: rgba(167, 139, 250, 0.15); }
+        
+        .component-title { font-size: 15px; font-weight: 600; text-align: center; }
+        .component-desc { font-size: 12px; color: var(--text-secondary); text-align: center; line-height: 1.5; }
+        
+        /* The Cycle */
+        .cycle-visual {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        
+        .cycle-step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .cycle-circle {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 500;
+            text-align: center;
+            padding: 12px;
+            line-height: 1.3;
+        }
+        
+        .cycle-circle.work { background: rgba(78, 205, 196, 0.2); border: 2px solid var(--accent-cyan); }
+        .cycle-circle.update { background: rgba(244, 162, 97, 0.2); border: 2px solid var(--accent-amber); }
+        .cycle-circle.compact { background: rgba(255, 107, 107, 0.2); border: 2px solid var(--accent-coral); }
+        .cycle-circle.read { background: rgba(46, 204, 113, 0.2); border: 2px solid var(--accent-emerald); }
+        
+        .cycle-arrow { font-size: 20px; color: var(--text-muted); }
+        .cycle-label { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; }
+        
+        /* Section Intro */
+        .section-intro {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 18px;
+        }
+        
+        .section-number {
+            font-size: 13px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.2em;
+        }
+        
+        .section-title { font-size: 52px; font-weight: 600; }
+        
+        /* Extraction Visual */
+        .extraction-visual {
+            display: flex;
+            align-items: center;
+            gap: 50px;
+        }
+        
+        .source-block {
+            width: 180px;
+            height: 260px;
+            background: var(--bg-tertiary);
+            border-radius: 12px;
+            border: 1px solid #2a2a2a;
+            display: flex;
+            flex-direction: column;
+            padding: 18px;
+            gap: 10px;
+        }
+        
+        .source-line {
+            height: 8px;
+            background: var(--text-muted);
+            border-radius: 4px;
+            opacity: 0.2;
+        }
+        
+        .source-line.hl { opacity: 1; }
+        
+        .extraction-arrow {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-muted);
+        }
+        
+        .extraction-arrow-icon { font-size: 32px; }
+        .extraction-label { font-size: 11px; text-transform: uppercase; }
+        
+        .extracted-items {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        
+        .extracted-item {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 18px;
+            background: var(--bg-secondary);
+            border-radius: 10px;
+            border-left: 3px solid;
+        }
+        
+        .extracted-icon { font-size: 18px; }
+        .extracted-text { font-size: 14px; font-weight: 500; }
+        
+        .filter-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 20px;
+            background: var(--bg-secondary);
+            border: 1px solid;
+            border-radius: 30px;
+            font-size: 14px;
+            margin-top: 30px;
+        }
+        
+        /* Prompt Container */
+        .prompt-container {
+            width: 100%;
+            max-width: 850px;
+            background: var(--bg-secondary);
+            border: 1px solid #2a2a2a;
+            border-radius: 14px;
+            overflow: hidden;
+        }
+        
+        .prompt-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 22px;
+            background: var(--bg-tertiary);
+            border-bottom: 1px solid #2a2a2a;
+        }
+        
+        .prompt-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+        
+        .prompt-dot.red { background: #ff5f57; }
+        .prompt-dot.yellow { background: #febc2e; }
+        .prompt-dot.green { background: #28c840; }
+        
+        .prompt-body {
+            padding: 22px;
+            font-size: 12px;
+            line-height: 1.9;
+            color: var(--text-secondary);
+            font-family: 'SF Mono', Monaco, monospace;
+            white-space: pre-wrap;
+            max-height: 480px;
+            overflow-y: auto;
+        }
+        
+        .prompt-body .hl { color: var(--text-primary); font-weight: 500; }
+        .prompt-body .st { color: var(--accent-cyan); }
+        .prompt-body .ac { color: var(--accent-amber); }
+        
+        /* Friction Visual */
+        .friction-visual {
+            display: flex;
+            align-items: center;
+            gap: 50px;
+        }
+        
+        .question-single {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+        
+        .question-bubble {
+            width: 75px;
+            height: 75px;
+            border-radius: 50%;
+            background: var(--accent-violet);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            font-weight: 600;
+        }
+        
+        .question-label { font-size: 14px; color: var(--text-secondary); }
+        .equals-sign { font-size: 42px; color: var(--text-muted); }
+        
+        .question-many {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+        
+        .question-small {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 2px dashed var(--accent-violet);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: var(--accent-violet);
+        }
+        
+        /* Pattern Visual - Different colors */
+        .pattern-visual {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            width: 100%;
+            max-width: 900px;
+        }
+        
+        .pattern-section {
+            display: flex;
+            align-items: flex-start;
+            gap: 18px;
+        }
+        
+        .pattern-label {
+            width: 130px;
+            font-size: 12px;
+            text-transform: uppercase;
+            padding-top: 10px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .pattern-label.setup { color: var(--accent-cyan); }
+        .pattern-label.workloop { color: var(--accent-amber); }
+        .pattern-label.customize { color: var(--accent-violet); }
+        
+        .loop-symbol {
+            font-size: 14px;
+        }
+        
+        .pattern-blocks {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            flex: 1;
+        }
+        
+        .pattern-block {
+            padding: 10px 14px;
+            background: var(--bg-tertiary);
+            border-radius: 8px;
+            font-size: 13px;
+            border: 1px solid #2a2a2a;
+        }
+        
+        .pattern-block.setup-block {
+            background: rgba(78, 205, 196, 0.15);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+        
+        .pattern-block.work-block {
+            background: rgba(244, 162, 97, 0.15);
+            border-color: var(--accent-amber);
+            color: var(--accent-amber);
+        }
+        
+        .pattern-block.custom-block {
+            background: rgba(167, 139, 250, 0.15);
+            border-color: var(--accent-violet);
+            color: var(--accent-violet);
+        }
+        
+        /* Uses Grid - 3 cards */
+        .uses-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 30px;
+        }
+        
+        .uses-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            width: 100%;
+            max-width: 750px;
+        }
+        
+        .use-card {
+            background: var(--bg-secondary);
+            border: 1px solid #2a2a2a;
+            border-radius: 12px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            text-align: center;
+        }
+        
+        .use-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+        }
+        
+        .use-title { font-size: 16px; font-weight: 600; }
+        .use-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
+        
+        .infinity-indicator {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 16px 28px;
+            background: var(--bg-secondary);
+            border: 1px dashed var(--text-muted);
+            border-radius: 30px;
+        }
+        
+        .infinity-symbol { font-size: 28px; color: var(--accent-cyan); }
+        .infinity-text { font-size: 14px; color: var(--text-secondary); }
+        
+        /* Agent Visual - Fixed positioning */
+        .agent-visual {
+            position: relative;
+            width: 400px;
+            height: 400px;
+        }
+        
+        .agent-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-violet));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: 600;
+            text-align: center;
+            z-index: 2;
+        }
+        
+        .agent-orbit-line {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 320px;
+            height: 320px;
+            border: 2px dashed var(--text-muted);
+            border-radius: 50%;
+            z-index: 0;
+        }
+        
+        .orbit-item {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 500;
+            text-align: center;
+            padding: 10px;
+            z-index: 1;
+            background: var(--bg-primary);
+        }
+        
+        /* Precise positioning: center of orbit is at 200px, 200px. Radius is 160px */
+        .orbit-item.top {
+            top: 40px;
+            left: 160px;
+            border: 2px solid var(--accent-cyan);
+        }
+        
+        .orbit-item.right {
+            top: 160px;
+            right: 40px;
+            border: 2px solid var(--accent-amber);
+        }
+        
+        .orbit-item.bottom {
+            bottom: 40px;
+            left: 160px;
+            border: 2px solid var(--accent-emerald);
+        }
+        
+        .orbit-item.left {
+            top: 160px;
+            left: 40px;
+            border: 2px solid var(--accent-violet);
+        }
+        
+        /* Recap Slide - Compelling visual */
+        .recap-visual {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 50px;
+        }
+        
+        .recap-flow {
+            display: flex;
+            align-items: center;
+            gap: 30px;
+        }
+        
+        .recap-step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+        
+        .recap-icon-wrap {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 40px;
+        }
+        
+        .recap-icon-wrap.problem {
+            background: rgba(255, 107, 107, 0.15);
+            border: 2px solid var(--accent-coral);
+        }
+        
+        .recap-icon-wrap.solution {
+            background: rgba(78, 205, 196, 0.15);
+            border: 2px solid var(--accent-cyan);
+        }
+        
+        .recap-icon-wrap.result {
+            background: rgba(167, 139, 250, 0.15);
+            border: 2px solid var(--accent-violet);
+        }
+        
+        .recap-text {
+            text-align: center;
+        }
+        
+        .recap-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+        
+        .recap-desc {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        .recap-arrow {
+            font-size: 28px;
+            color: var(--text-muted);
+        }
+        
+        .recap-cta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 16px 28px;
+            background: linear-gradient(135deg, rgba(78, 205, 196, 0.15), rgba(167, 139, 250, 0.15));
+            border: 1px solid var(--accent-cyan);
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: 500;
+        }
+        
+        .recap-cta-icon {
+            font-size: 20px;
+        }
+
+        /* New Recap Slide Styles */
+        .recap-equation {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 50px;
+        }
+
+        .recap-pill {
+            padding: 14px 22px;
+            border-radius: 30px;
+            font-size: 15px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .recap-pill.context {
+            background: rgba(244, 162, 97, 0.15);
+            border: 2px solid var(--accent-amber);
+            color: var(--accent-amber);
+        }
+
+        .recap-pill.todos {
+            background: rgba(46, 204, 113, 0.15);
+            border: 2px solid var(--accent-emerald);
+            color: var(--accent-emerald);
+        }
+
+        .recap-pill.insights {
+            background: rgba(167, 139, 250, 0.15);
+            border: 2px solid var(--accent-violet);
+            color: var(--accent-violet);
+        }
+
+        .recap-plus, .recap-equals {
+            font-size: 24px;
+            color: var(--text-muted);
+            font-weight: 300;
+        }
+
+        .recap-result {
+            padding: 14px 28px;
+            background: linear-gradient(135deg, rgba(78, 205, 196, 0.2), rgba(96, 165, 250, 0.2));
+            border: 2px solid var(--accent-cyan);
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .recap-cards {
+            display: flex;
+            gap: 24px;
+            margin-top: 10px;
+        }
+
+        .recap-card {
+            background: var(--bg-secondary);
+            border: 1px solid #2a2a2a;
+            border-radius: 16px;
+            padding: 28px 32px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            min-width: 200px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .recap-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--text-muted);
+        }
+
+        .recap-card-number {
+            font-size: 32px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .recap-card-text {
+            font-size: 15px;
+            color: var(--text-secondary);
+            line-height: 1.4;
+        }
+
+        /* Demo Reminder Slide */
+        .demo-reminder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 40px;
+        }
+
+        .claude-logo {
+            width: 120px;
+            height: 120px;
+            object-fit: contain;
+        }
+
+        .demo-reminder-text {
+            font-size: 28px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        
+        /* Nav Hint */
+        .nav-hint {
+            position: fixed;
+            bottom: 25px;
+            right: 35px;
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .nav-key {
+            padding: 5px 10px;
+            background: var(--bg-tertiary);
+            border-radius: 5px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <nav class="chapter-nav">
+        <div class="chapter-item active" data-chapter="1"><span class="chapter-number">01</span>The Problem</div>
+        <div class="chapter-item" data-chapter="2"><span class="chapter-number">02</span>The Solution</div>
+        <div class="chapter-item" data-chapter="3"><span class="chapter-number">03</span>Customer Language</div>
+        <div class="chapter-item" data-chapter="4"><span class="chapter-number">04</span>FAQ Building</div>
+        <div class="chapter-item" data-chapter="5"><span class="chapter-number">05</span>Prompt Patterns</div>
+        <div class="chapter-item" data-chapter="6"><span class="chapter-number">06</span>More Uses</div>
+        <div class="chapter-item" data-chapter="7"><span class="chapter-number">07</span>Bigger Picture</div>
+    </nav>
+    
+    <div class="slide-counter"><span class="current">1</span> / <span class="total">17</span></div>
+    
+    <div class="nav-hint">
+        <span class="nav-key">←</span>
+        <span class="nav-key">→</span>
+        Navigate
+    </div>
+    
+    <div class="slides-container">
+        
+        <!-- SLIDE 1: Memory Box with dots -->
+        <div class="slide active" data-chapter="1">
+            <div class="slide-title">Every AI has a <span class="accent-coral">memory limit</span></div>
+            <div class="memory-visual">
+                <div class="memory-container">
+                    <div class="memory-box-label">Context Window</div>
+                    <div class="incoming-dots">
+                        <div class="dot incoming"></div>
+                        <div class="dot incoming"></div>
+                        <div class="dot incoming"></div>
+                    </div>
+                    <div class="arrow-in">↓</div>
+                    <div class="memory-box">
+                        <div class="dots-inside">
+                            <div class="dot old"></div><div class="dot old"></div><div class="dot old"></div>
+                            <div class="dot old"></div><div class="dot old"></div><div class="dot old"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                            <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+                        </div>
+                    </div>
+                    <div class="arrow-out">→</div>
+                    <div class="overflow-dots">
+                        <div class="dot overflow"></div>
+                        <div class="dot overflow"></div>
+                        <div class="dot overflow"></div>
+                    </div>
+                </div>
+                <div class="memory-label">New data comes in, old data gets pushed out</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 2: File Limit -->
+        <div class="slide" data-chapter="1">
+            <div class="slide-title">The <span class="accent-coral">File Limit</span> Wall</div>
+            <div class="file-limit-visual">
+                <div class="file-stack">
+                    <div class="file-grid">
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                        <div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div><div class="file-icon rejected"></div>
+                    </div>
+                    <div style="font-size: 14px; color: var(--text-secondary);">50 transcripts</div>
+                </div>
+                <div class="arrow-block">
+                    <div class="arrow-large">→</div>
+                    <div class="limit-badge">LIMIT: 10-15</div>
+                </div>
+                <div class="file-stack">
+                    <div class="file-grid" style="grid-template-columns: repeat(5, 1fr); width: 140px;">
+                        <div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div>
+                        <div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div>
+                        <div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div><div class="file-icon accepted"></div>
+                    </div>
+                    <div style="font-size: 14px; color: var(--accent-cyan);">Accepted</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 3: Quality Degradation -->
+        <div class="slide" data-chapter="1">
+            <div class="slide-title">Analysis <span class="accent-coral">Falls Apart</span></div>
+            <div class="quality-chart">
+                <div class="chart-label-y">Quality</div>
+                <div class="chart-axis-y"></div>
+                <div class="chart-axis-x"></div>
+                <div class="chart-label-x">Data Processed</div>
+                <div class="quality-line">
+                    <svg viewBox="0 0 560 200" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="lg" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" style="stop-color:#4ecdc4"/>
+                                <stop offset="50%" style="stop-color:#f4a261"/>
+                                <stop offset="100%" style="stop-color:#ff6b6b"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M 0 20 Q 70 20, 140 30 T 280 70 T 400 130 T 560 180" stroke="url(#lg)" stroke-width="4" fill="none"/>
+                    </svg>
+                </div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 4: External Notes -->
+        <div class="slide" data-chapter="2">
+            <div class="slide-title">The Solution: <span class="accent-cyan">External Notes</span></div>
+            <div class="external-memory-hero">
+                <div class="memory-type-box external hero">
+                    <div class="memory-icon">📄</div>
+                    <div class="memory-desc-large">Write → Clear → Read back → Continue</div>
+                </div>
+                <div class="memory-subtext">Files that persist when AI memory resets</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 5: Four Components - shifted left -->
+        <div class="slide" data-chapter="2">
+            <div class="slide-title">The <span class="accent-cyan">Four Components</span></div>
+            <div class="components-visual">
+                <div class="component-card">
+                    <div class="component-icon source">📁</div>
+                    <div class="component-title">Source Data</div>
+                    <div class="component-desc">Transcripts or emails in a folder</div>
+                </div>
+                <div class="component-card">
+                    <div class="component-icon context">📋</div>
+                    <div class="component-title">Context File</div>
+                    <div class="component-desc">Goal reminder read after each reset</div>
+                </div>
+                <div class="component-card">
+                    <div class="component-icon todos">✅</div>
+                    <div class="component-title">Todos File</div>
+                    <div class="component-desc">Tracks what's done and what's left</div>
+                </div>
+                <div class="component-card">
+                    <div class="component-icon insights">💡</div>
+                    <div class="component-title">Insights File</div>
+                    <div class="component-desc">Final output with discoveries</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 6: The Cycle -->
+        <div class="slide" data-chapter="2">
+            <div class="slide-title">The <span class="accent-cyan">Cycle</span></div>
+            <div class="cycle-visual">
+                <div class="cycle-step">
+                    <div class="cycle-circle work">Process Files</div>
+                    <div class="cycle-label">Work</div>
+                </div>
+                <div class="cycle-arrow">→</div>
+                <div class="cycle-step">
+                    <div class="cycle-circle update">Update Notes</div>
+                    <div class="cycle-label">Save</div>
+                </div>
+                <div class="cycle-arrow">→</div>
+                <div class="cycle-step">
+                    <div class="cycle-circle compact">Memory Clears</div>
+                    <div class="cycle-label">Reset</div>
+                </div>
+                <div class="cycle-arrow">→</div>
+                <div class="cycle-step">
+                    <div class="cycle-circle read">Read Notes</div>
+                    <div class="cycle-label">Resume</div>
+                </div>
+                <div class="cycle-arrow">↩</div>
+            </div>
+            <div class="slide-subtitle" style="margin-top: 50px;">20-40 minutes of continuous work, quality stays consistent</div>
+        </div>
+
+        <!-- SLIDE 7: Claude Code Demo Reminder -->
+        <div class="slide" data-chapter="2">
+            <div class="demo-reminder">
+                <img src="claude.png" alt="Claude" class="claude-logo">
+                <div class="demo-reminder-text">Setting Up Claude Code</div>
+            </div>
+        </div>
+
+        <!-- SLIDE 8: Customer Language Intro -->
+        <div class="slide" data-chapter="3">
+            <div class="section-intro">
+                <div class="section-number">Use Case 01</div>
+                <div class="section-title accent-amber">Customer Language</div>
+                <div class="slide-subtitle">Stop guessing what words to use</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 8: Customer Language Extraction -->
+        <div class="slide" data-chapter="3">
+            <div class="slide-title">What Claude <span class="accent-amber">Extracts</span></div>
+            <div class="extraction-visual">
+                <div class="source-block">
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-coral);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-amber);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-violet);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-coral);"></div>
+                    <div class="source-line"></div>
+                </div>
+                <div class="extraction-arrow">
+                    <div class="extraction-arrow-icon">→</div>
+                    <div class="extraction-label">Extract</div>
+                </div>
+                <div class="extracted-items">
+                    <div class="extracted-item" style="border-color: var(--accent-coral);">
+                        <div class="extracted-icon">💢</div>
+                        <div class="extracted-text">Exact phrases describing problems</div>
+                    </div>
+                    <div class="extracted-item" style="border-color: var(--accent-amber);">
+                        <div class="extracted-icon">❓</div>
+                        <div class="extracted-text">Questions they ask</div>
+                    </div>
+                    <div class="extracted-item" style="border-color: var(--accent-violet);">
+                        <div class="extracted-icon">😟</div>
+                        <div class="extracted-text">Concerns & hesitations</div>
+                    </div>
+                </div>
+            </div>
+            <div class="filter-badge" style="border-color: var(--accent-coral); color: var(--accent-coral);">
+                🔍 Filter: frustration, stress, fear, confusion
+            </div>
+        </div>
+        
+        <!-- SLIDE 9: Customer Language Prompt -->
+        <div class="slide" data-chapter="3">
+            <div class="prompt-container">
+                <div class="prompt-header">
+                    <div class="prompt-dot red"></div>
+                    <div class="prompt-dot yellow"></div>
+                    <div class="prompt-dot green"></div>
+                </div>
+                <div class="prompt-body">I want you to analyze all the meeting transcripts in this folder to find patterns in how clients describe their problems, what questions they ask, and what concerns they raise. <span class="hl">If it does not cause frustration, stress, fear, or confusion, it does not count.</span>
+
+<span class="st">Before you start:</span>
+<span class="ac">1. Create a context markdown file</span> that contains the goal of this analysis: extracting customer pain points in their own words for future content creation
+<span class="ac">2. Create a todos markdown file</span> to track which files you've analyzed and what you've found
+<span class="ac">3. Create an insights markdown file</span> that you iteratively update after processing each transcript
+
+<span class="st">As you work:</span>
+- Iteratively update the insights file after processing each transcript
+- Check off each transcript in the todos as you complete them and <span class="hl">make sure it's updated before your memory gets compacted</span>
+- After any memory compaction, <span class="hl">read context and todos files before continuing</span>
+
+<span class="st">For each transcript, extract:</span>
+- Exact phrases used to describe problems or pain points
+- Questions asked
+- Concerns or hesitations mentioned
+
+Work through all files until complete.</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 10: FAQ Intro -->
+        <div class="slide" data-chapter="4">
+            <div class="section-intro">
+                <div class="section-number">Use Case 02</div>
+                <div class="section-title accent-violet">FAQ Building</div>
+                <div class="slide-subtitle">Every question represents friction</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 14: Friction Multiplier -->
+        <div class="slide" data-chapter="4">
+            <div class="slide-title">The <span class="accent-violet">Friction Multiplier</span></div>
+            <div class="friction-visual">
+                <div class="question-single">
+                    <div class="question-bubble">?</div>
+                    <div class="question-label">1 question asked</div>
+                </div>
+                <div class="equals-sign">=</div>
+                <div style="display: flex; flex-direction: column; align-items: center; gap: 14px;">
+                    <div class="question-many">
+                        <div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div>
+                        <div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div><div class="question-small">?</div>
+                    </div>
+                    <div class="question-label">10+ who didn't ask</div>
+                </div>
+            </div>
+            <div class="slide-subtitle" style="margin-top: 35px;">Some walked away instead</div>
+        </div>
+        
+        <!-- SLIDE 15: FAQ Extraction -->
+        <div class="slide" data-chapter="4">
+            <div class="slide-title">What Claude <span class="accent-violet">Extracts</span></div>
+            <div class="extraction-visual">
+                <div class="source-block">
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-violet);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-violet);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-amber);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line hl" style="background: var(--accent-violet);"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                    <div class="source-line"></div>
+                </div>
+                <div class="extraction-arrow">
+                    <div class="extraction-arrow-icon">→</div>
+                    <div class="extraction-label">Extract</div>
+                </div>
+                <div class="extracted-items">
+                    <div class="extracted-item" style="border-color: var(--accent-violet);">
+                        <div class="extracted-icon">❓</div>
+                        <div class="extracted-text">Every question asked</div>
+                    </div>
+                    <div class="extracted-item" style="border-color: var(--accent-amber);">
+                        <div class="extracted-icon">🏷️</div>
+                        <div class="extracted-text">Topic context</div>
+                    </div>
+                    <div class="extracted-item" style="border-color: var(--accent-cyan);">
+                        <div class="extracted-icon">💬</div>
+                        <div class="extracted-text">How you answered</div>
+                    </div>
+                    <div class="extracted-item" style="border-color: var(--accent-emerald);">
+                        <div class="extracted-icon">🔄</div>
+                        <div class="extracted-text">Follow-up questions</div>
+                    </div>
+                </div>
+            </div>
+            <div class="filter-badge" style="border-color: var(--accent-violet); color: var(--accent-violet);">
+                🔍 Filter: confusion, uncertainty, gaps in understanding
+            </div>
+        </div>
+        
+        <!-- SLIDE 16: FAQ Prompt -->
+        <div class="slide" data-chapter="4">
+            <div class="prompt-container">
+                <div class="prompt-header">
+                    <div class="prompt-dot red"></div>
+                    <div class="prompt-dot yellow"></div>
+                    <div class="prompt-dot green"></div>
+                </div>
+                <div class="prompt-body">I want you to analyze all meeting transcripts in this folder to extract questions clients and prospects have asked. <span class="hl">Focus on questions that indicate confusion, uncertainty, or a gap in their understanding.</span>
+
+<span class="st">Before you start:</span>
+<span class="ac">1. Create a context markdown file</span> that contains the goal: building a comprehensive FAQ from real customer questions
+<span class="ac">2. Create a todos markdown file</span> to track which files you've analyzed
+<span class="ac">3. Create an insights markdown file</span> that you iteratively update after processing each transcript
+
+<span class="st">As you work:</span>
+- Iteratively update the insights file after processing each transcript
+- Check off each transcript in the todos as you complete them and <span class="hl">make sure it's updated before your memory gets compacted</span>
+- After any memory compaction, <span class="hl">read context and todos files before continuing</span>
+
+<span class="st">For each transcript, extract:</span>
+- Every question asked by the client or prospect
+- The context of the question (what topic it related to)
+- How the question was answered (if an answer was given)
+- Any questions that required follow-up or clarification
+
+Work through all files until complete.</div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 17: Common Structure - Different colors + loop symbol -->
+        <div class="slide" data-chapter="5">
+            <div class="slide-title">The <span class="accent-cyan">Common Structure</span></div>
+            <div class="pattern-visual">
+                <div class="pattern-section">
+                    <div class="pattern-label setup">Setup</div>
+                    <div class="pattern-blocks">
+                        <div class="pattern-block setup-block">Create context.md</div>
+                        <div class="pattern-block setup-block">Create todos.md</div>
+                        <div class="pattern-block setup-block">Create insights.md</div>
+                    </div>
+                </div>
+                <div class="pattern-section">
+                    <div class="pattern-label workloop">Work Loop <span class="loop-symbol">↻</span></div>
+                    <div class="pattern-blocks">
+                        <div class="pattern-block work-block">Update insights + todos as AI works</div>
+                        <div class="pattern-block work-block">Check off todos before compaction</div>
+                        <div class="pattern-block work-block">Read context + todos after compaction</div>
+                    </div>
+                </div>
+                <div class="pattern-section">
+                    <div class="pattern-label customize">Customize</div>
+                    <div class="pattern-blocks">
+                        <div class="pattern-block custom-block">Your goal</div>
+                        <div class="pattern-block custom-block">What to extract</div>
+                        <div class="pattern-block custom-block">What matters most</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-subtitle" style="margin-top: 35px;">Same skeleton, different extraction targets</div>
+        </div>
+        
+        <!-- SLIDE 18: More Uses - 3 cards -->
+        <div class="slide" data-chapter="6">
+            <div class="slide-title">Same Approach, <span class="accent-blue">Endless Uses</span></div>
+            <div class="uses-section">
+                <div class="uses-grid">
+                    <div class="use-card">
+                        <div class="use-icon" style="background: rgba(255, 107, 107, 0.15); color: var(--accent-coral);">⚠️</div>
+                        <div class="use-title">Churn Risk</div>
+                        <div class="use-desc">Spot complaints before they leave</div>
+                    </div>
+                    <div class="use-card">
+                        <div class="use-icon" style="background: rgba(78, 205, 196, 0.15); color: var(--accent-cyan);">💡</div>
+                        <div class="use-title">Feature Ideas</div>
+                        <div class="use-desc">What they keep asking for</div>
+                    </div>
+                    <div class="use-card">
+                        <div class="use-icon" style="background: rgba(46, 204, 113, 0.15); color: var(--accent-emerald);">🔥</div>
+                        <div class="use-title">Lost Leads</div>
+                        <div class="use-desc">Follow-ups you forgot</div>
+                    </div>
+                </div>
+                <div class="infinity-indicator">
+                    <div class="infinity-symbol">∞</div>
+                    <div class="infinity-text">Any large dataset • Transcripts • Emails • Tickets • Documents</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- SLIDE 19: Recap - Minimalist Key Takeaways -->
+        <div class="slide" data-chapter="7">
+            <div class="slide-title">The <span class="accent-cyan">Takeaway</span></div>
+            <div class="recap-visual">
+                <div class="recap-equation">
+                    <div class="recap-pill context">📋 Context</div>
+                    <div class="recap-plus">+</div>
+                    <div class="recap-pill todos">✅ Todos</div>
+                    <div class="recap-plus">+</div>
+                    <div class="recap-pill insights">💡 Insights</div>
+                    <div class="recap-equals">=</div>
+                    <div class="recap-result">Unlimited Memory</div>
+                </div>
+                <div class="recap-cards">
+                    <div class="recap-card">
+                        <div class="recap-card-number accent-coral">01</div>
+                        <div class="recap-card-text">Write notes before memory clears</div>
+                    </div>
+                    <div class="recap-card">
+                        <div class="recap-card-number accent-cyan">02</div>
+                        <div class="recap-card-text">Read notes after memory resets</div>
+                    </div>
+                    <div class="recap-card">
+                        <div class="recap-card-number accent-emerald">03</div>
+                        <div class="recap-card-text">Quality stays consistent</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+    </div>
+    
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        const chapterItems = document.querySelectorAll('.chapter-item');
+        const currentCounter = document.querySelector('.slide-counter .current');
+        const totalCounter = document.querySelector('.slide-counter .total');
+        
+        let currentSlide = 0;
+        totalCounter.textContent = slides.length;
+        
+        const chapterStarts = { 1: 0, 2: 3, 3: 7, 4: 10, 5: 14, 6: 15, 7: 16 };
+        
+        function showSlide(index) {
+            if (index < 0) index = 0;
+            if (index >= slides.length) index = slides.length - 1;
+            
+            slides[currentSlide].classList.remove('active');
+            slides[index].classList.add('active');
+            currentSlide = index;
+            currentCounter.textContent = currentSlide + 1;
+            
+            const currentChapter = slides[currentSlide].dataset.chapter;
+            chapterItems.forEach(item => {
+                item.classList.remove('active');
+                if (item.dataset.chapter === currentChapter) {
+                    item.classList.add('active');
+                }
+            });
+        }
+        
+        chapterItems.forEach(item => {
+            item.addEventListener('click', () => {
+                const chapter = parseInt(item.dataset.chapter);
+                if (chapterStarts[chapter] !== undefined) {
+                    showSlide(chapterStarts[chapter]);
+                }
+            });
+        });
+        
+        // Only keyboard navigation - no click navigation
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ') {
+                e.preventDefault();
+                showSlide(currentSlide + 1);
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                showSlide(currentSlide - 1);
+            }
+        });
+    </script>
+</body>
+</html>
